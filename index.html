@@ -44,6 +44,12 @@
       <button id="start" class="btn primary" disabled>Start transcription</button>
     </div>
     <p id="homeErr" class="err" hidden></p>
+    <details id="serverBox" class="server">
+      <summary>Server settings</summary>
+      <p class="small muted">Transcription runs on a Python server (see README). If this page is hosted separately (e.g. GitHub Pages), enter that server's https address. Leave empty when the server itself serves this page.</p>
+      <div class="row"><input id="serverUrl" type="text" placeholder="https://your-server.example.com" inputmode="url" autocomplete="off" spellcheck="false"><button id="serverSave" class="btn tonal">Save &amp; test</button></div>
+      <p id="serverMsg" class="note"></p>
+    </details>
     <p class="note">Uploads are stored privately on this server and never used for model training. Only transcribe audio you are authorised to use.</p>
   </section>
   <section class="recent">

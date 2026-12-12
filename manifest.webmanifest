@@ -1,22 +1,22 @@
 {
-  "id": "/",
+  "id": "./",
   "name": "Audio Hospital — Live Lyrics",
   "short_name": "Live Lyrics",
   "description": "Upload a song and get the lyrics as performed, synced to playback. Hear it. Write it. In time.",
-  "start_url": "/",
-  "scope": "/",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#0b0c0e",
   "theme_color": "#0b0c0e",
   "categories": ["music", "productivity", "utilities"],
   "icons": [
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
-    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ],
   "shortcuts": [
-    { "name": "New transcription", "short_name": "New", "url": "/#/", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
+    { "name": "New transcription", "short_name": "New", "url": "./#/", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

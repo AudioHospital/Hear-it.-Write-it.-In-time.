@@ -1,6 +1,16 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const api = (p, o) => fetch("/api" + p, o);
+/* Backend base URL. Empty = same origin (server serves this page). On static hosts such as
+   GitHub Pages there is no backend, so the user sets the address of their own server. */
+const getBase = () => { try { return (localStorage.getItem("ah-server") || "").replace(/\/+$/, ""); } catch { return ""; } };
+const apiUrl = (p) => getBase() + "/api" + p;
+const api = (p, o) => fetch(apiUrl(p), o);
+async function errMsg(r) {
+  try { const j = await r.json(); if (j.detail) return j.detail; } catch { /* not JSON */ }
+  if (r.status === 404 || r.status === 405 || r.status === 501)
+    return "No transcription server found at this address. This page is static; point it at a running Audio Hospital server (Server settings below).";
+  return `Server error ${r.status}`;
+}
 
 const S = {
   job: null, segs: [], mode: "full", sel: null, dirty: false,
@@ -54,17 +64,31 @@ $("start").onclick = async () => {
   $("start").disabled = true; $("start").textContent = "Uploading…";
   try {
     const r = await api("/jobs", { method: "POST", body: fd });
-    if (!r.ok) throw new Error((await r.json()).detail || r.statusText);
+    if (!r.ok) throw new Error(await errMsg(r));
     const { id } = await r.json();
     S.localUrl = URL.createObjectURL(picked);
     pick(null);
     location.hash = `#/job/${id}`;
   } catch (e) {
-    $("homeErr").textContent = "Upload failed: " + e.message; $("homeErr").hidden = false;
+    $("homeErr").textContent = "Upload failed: " + (e instanceof TypeError ? "can't reach the server at " + (getBase() || "this site") + ". Check the Server address below." : e.message); $("homeErr").hidden = false; $("serverBox").open = true;
   } finally {
     $("start").textContent = "Start transcription"; $("start").disabled = !picked;
   }
 };
+
+/* Server settings */
+$("serverUrl").value = getBase();
+$("serverSave").onclick = async () => {
+  const v = $("serverUrl").value.trim().replace(/\/+$/, "");
+  const out = $("serverMsg"); out.className = "note"; out.textContent = "Checking…";
+  try {
+    const r = await fetch(v + "/api/health"); const j = await r.json();
+    if (!j.ok) throw 0;
+    try { localStorage.setItem("ah-server", v); } catch { /* ignore */ }
+    out.textContent = `Connected. Model: ${j.model}, max upload ${j.max_upload_mb} MB.`; loadRecent();
+  } catch { out.className = "err"; out.textContent = "Could not reach an Audio Hospital server at that address (it must be https, and allow this site via CORS)."; }
+};
+if (location.hostname.endsWith("github.io") && !getBase()) $("serverBox").open = true;
 
 async function loadRecent() {
   try {
@@ -103,7 +127,7 @@ function setupAudio(id) {
   if (S.audio) { S.audio.pause(); S.audio.src = ""; }
   const a = new Audio();
   a.preload = "auto";
-  a.src = `/api/jobs/${id}/audio`;
+  a.src = apiUrl(`/jobs/${id}/audio`);
   a.playbackRate = parseFloat($("speed").value);
   a.volume = parseFloat($("vol").value);
   a.onloadedmetadata = () => { $("dur").textContent = fmt(a.duration); };
@@ -266,7 +290,7 @@ async function buildWaveform(id) {
   $("waveNote").textContent = "";
   try {
     if (S.job.size > 60 * 1048576) throw new Error("large");
-    const buf = await (await fetch(`/api/jobs/${id}/audio`)).arrayBuffer();
+    const buf = await (await fetch(apiUrl(`/jobs/${id}/audio`))).arrayBuffer();
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const dec = await ctx.decodeAudioData(buf);
     const ch = dec.getChannelData(0), N = 1400, step = Math.floor(ch.length / N) || 1;
@@ -418,7 +442,7 @@ function restoreDraft() {
 async function save() {
   const clean = S.segs.map((s) => ({ ...s, words: s.words.map(({ _el, ...w }) => w) }));
   const r = await api(`/jobs/${S.job.id}/transcript`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ segments: clean }) });
-  if (!r.ok) { alert("Save failed: " + ((await r.json()).detail || r.statusText)); return false; }
+  if (!r.ok) { alert("Save failed: " + (await errMsg(r))); return false; }
   S.dirty = false; S.job.user_edited = true; clearDraft(); updateHeader(); return true;
 }
 $("saveBtn").onclick = save;
@@ -426,7 +450,7 @@ $("exportSel").onchange = async (e) => {
   const f = e.target.value; e.target.value = ""; if (!f) return;
   if (S.job.status !== "done") { alert("Export is available once transcription finishes."); return; }
   if (S.dirty && !(await save())) return;
-  location.href = `/api/jobs/${S.job.id}/export/${f}`;
+  location.href = apiUrl(`/jobs/${S.job.id}/export/${f}`);
 };
 $("copyBtn").onclick = async () => {
   const t = S.segs.map(lineText).join("\n");
@@ -445,7 +469,7 @@ window.addEventListener("beforeunload", (e) => { /* draft is autosaved locally; 
 
 /* ---------- PWA: service worker, install prompt, offline banner, media session ---------- */
 if ("serviceWorker" in navigator) {
-  window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 }
 let deferredInstall = null;
 window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredInstall = e; $("installBtn").hidden = false; });
@@ -461,7 +485,7 @@ function bindMediaSession() {
   if (!("mediaSession" in navigator) || !S.audio) return;
   navigator.mediaSession.metadata = new MediaMetadata({
     title: S.job.title || S.job.filename, artist: (S.job.tags && S.job.tags.artist) || "Audio Hospital",
-    artwork: [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }] });
+    artwork: [{ src: "icon-512.png", sizes: "512x512", type: "image/png" }] });
   const a = S.audio;
   navigator.mediaSession.setActionHandler("play", () => a.play());
   navigator.mediaSession.setActionHandler("pause", () => a.pause());

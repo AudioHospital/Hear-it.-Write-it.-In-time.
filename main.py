@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 import exporters
@@ -30,6 +31,11 @@ ALLOWED = {".mp3", ".wav", ".m4a", ".flac", ".aac"}
 RETENTION_DAYS = int(os.getenv("RETENTION_DAYS", "30"))  # 0 = keep until user deletes
 
 app = FastAPI(title="Audio Hospital - Live Lyrics")
+# CORS lets a separately hosted frontend (e.g. GitHub Pages) call this API.
+# Set ALLOWED_ORIGINS="https://audiohospital.github.io" to restrict it (recommended).
+_origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_methods=["*"], allow_headers=["*"],
+                   expose_headers=["Content-Disposition", "Accept-Ranges", "Content-Range"])
 pool = ThreadPoolExecutor(max_workers=int(os.getenv("WORKERS", "1")))
 _lock = threading.Lock()
 JOBS: dict[str, dict] = {}

@@ -51,6 +51,15 @@ Speech recognition is **faster-whisper** running locally. No API key is needed, 
 
 Open the site in Chrome on Android (or desktop) and use **Install app** or the browser menu. Installed, it runs full-screen with its own icon, lock-screen media controls, and an offline app shell. PWAs require **HTTPS** (localhost is exempt), so put it behind a TLS proxy such as Caddy or nginx when deploying. Transcription itself always needs the server; offline you can open the app but not upload or load files.
 
+## Hosting on GitHub Pages (frontend only)
+
+GitHub Pages serves static files only, so it cannot run the transcription server. You can still host the frontend there and run the backend elsewhere (your own machine with an HTTPS tunnel, a VPS, Render, Fly.io, a GPU box...):
+
+1. Deploy the backend over **https** with `ALLOWED_ORIGINS=https://<user>.github.io` set.
+2. Open the Pages site, expand **Server settings**, enter the backend URL, **Save & test**.
+
+Note: GitHub Pages is public, but the backend you point it at holds the uploaded audio, so add authentication before exposing it.
+
 ## Layout (flat — no subfolders)
 
 ```

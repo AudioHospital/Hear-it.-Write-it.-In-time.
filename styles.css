@@ -125,3 +125,7 @@ body.noedit .inspector #inspBody{opacity:.5;pointer-events:none}
   .mini input[type=range]{width:70px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+.server{margin-top:20px;background:var(--surf);border-radius:var(--r-md);padding:12px 16px}
+.server summary{cursor:pointer;font-weight:500;color:var(--dim)}
+.server input{flex:1;min-width:200px}
