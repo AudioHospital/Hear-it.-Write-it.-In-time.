@@ -5,8 +5,21 @@ const $ = (id) => document.getElementById(id);
 const getBase = () => { try { return (localStorage.getItem("ah-server") || "").replace(/\/+$/, ""); } catch { return ""; } };
 const apiUrl = (p) => getBase() + "/api" + p;
 const api = (p, o) => fetch(apiUrl(p), o);
+/* Engine: "local" = Whisper in this browser; "server" = Python backend. Jobs remember their own engine by id. */
+const isLocalId = (id) => id[0] === "l";
+const getPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+async function pickEngine() {
+  const pref = getPref("ah-engine", "auto");
+  if (pref === "local") return "local";
+  if (pref === "server") return "server";
+  if (getBase()) return "server";
+  try { const r = await fetch("api/health", { signal: AbortSignal.timeout(1500) }); if (r.ok && (await r.json()).ok) return "server"; } catch { /* none */ }
+  return "local";
+}
 async function errMsg(r) {
   try { const j = await r.json(); if (j.detail) return j.detail; } catch { /* not JSON */ }
+  if (r.status === 413) return "File is too large for this server (it has an upload limit, and a proxy in front of it may have a smaller one).";
   if (r.status === 404 || r.status === 405 || r.status === 501)
     return "No transcription server found at this address. This page is static; point it at a running Audio Hospital server (Server settings below).";
   return `Server error ${r.status}`;
@@ -61,16 +74,22 @@ $("start").onclick = async () => {
   const fd = new FormData();
   fd.append("file", picked);
   fd.append("language", $("lang").value);
-  $("start").disabled = true; $("start").textContent = "Uploading…";
+  $("start").disabled = true; $("start").textContent = "Decoding audio…";
   try {
-    const r = await api("/jobs", { method: "POST", body: fd });
-    if (!r.ok) throw new Error(await errMsg(r));
-    const { id } = await r.json();
-    S.localUrl = URL.createObjectURL(picked);
+    let id;
+    if ((await pickEngine()) === "local") {
+      if (!Local.supported()) throw new Error("This browser can't run the on-device engine (needs Web Workers, IndexedDB and Web Audio).");
+      id = await Local.create(picked, $("lang").value, getPref("ah-model", "base"));
+    } else {
+      $("start").textContent = "Uploading…";
+      const r = await api("/jobs", { method: "POST", body: fd });
+      if (!r.ok) throw new Error(await errMsg(r));
+      id = (await r.json()).id;
+    }
     pick(null);
     location.hash = `#/job/${id}`;
   } catch (e) {
-    $("homeErr").textContent = "Upload failed: " + (e instanceof TypeError ? "can't reach the server at " + (getBase() || "this site") + ". Check the Server address below." : e.message); $("homeErr").hidden = false; $("serverBox").open = true;
+    $("homeErr").textContent = "Could not start: " + (e instanceof TypeError ? "can't reach the server at " + (getBase() || "this site") + ". Check the Server address below." : e.message); $("homeErr").hidden = false; $("serverBox").open = true;
   } finally {
     $("start").textContent = "Start transcription"; $("start").disabled = !picked;
   }
@@ -78,6 +97,16 @@ $("start").onclick = async () => {
 
 /* Server settings */
 $("serverUrl").value = getBase();
+$("engineSel").value = getPref("ah-engine", "auto"); $("modelSel").value = getPref("ah-model", "base");
+$("engineSel").onchange = (e) => { setPref("ah-engine", e.target.value); showEngine(); };
+$("modelSel").onchange = (e) => { setPref("ah-model", e.target.value); showEngine(); };
+async function showEngine() {
+  const eng = await pickEngine();
+  $("engineNote").textContent = eng === "local"
+    ? `Engine: on this device (Whisper ${getPref("ah-model", "base")}). Audio never leaves your browser. First run downloads the model once.`
+    : `Engine: server ${getBase() || "(this site)"}.`;
+}
+showEngine();
 $("serverSave").onclick = async () => {
   const v = $("serverUrl").value.trim().replace(/\/+$/, "");
   const out = $("serverMsg"); out.className = "note"; out.textContent = "Checking…";
@@ -85,14 +114,17 @@ $("serverSave").onclick = async () => {
     const r = await fetch(v + "/api/health"); const j = await r.json();
     if (!j.ok) throw 0;
     try { localStorage.setItem("ah-server", v); } catch { /* ignore */ }
-    out.textContent = `Connected. Model: ${j.model}, max upload ${j.max_upload_mb} MB.`; loadRecent();
+    out.textContent = `Connected. Model: ${j.model}, max upload ${j.max_upload_mb} MB.`; loadRecent(); showEngine();
   } catch { out.className = "err"; out.textContent = "Could not reach an Audio Hospital server at that address (it must be https, and allow this site via CORS)."; }
 };
-if (location.hostname.endsWith("github.io") && !getBase()) $("serverBox").open = true;
+
 
 async function loadRecent() {
   try {
-    const items = await (await api("/jobs")).json();
+    let items = [];
+    try { items = await (await api("/jobs")).json(); } catch { /* no server */ }
+    try { if (window.Local) items = items.concat(await Local.list()); } catch { /* ignore */ }
+    items.sort((a, b) => (b.created || 0) - (a.created || 0));
     const box = $("recent"); box.textContent = "";
     if (!items.length) { box.innerHTML = '<span class="muted">None yet.</span>'; return; }
     for (const j of items.slice(0, 10)) {
@@ -111,23 +143,28 @@ async function openJob(id) {
   $("bottomNav").hidden = false; document.body.classList.add("in-work");
   S.sel = null; S.undo = []; S.redo = []; S.dirty = false; S.peaks = null;
   let r;
-  try { r = await api(`/jobs/${id}`); } catch { r = null; }
+  if (isLocalId(id)) {
+    const j = await Local.get(id);
+    r = j ? { ok: true, json: async () => j } : { ok: false };
+  } else {
+    try { r = await api(`/jobs/${id}`); } catch { r = null; }
+  }
   if (!r) { $("work").hidden = true; $("home").hidden = false; $("bottomNav").hidden = true;
     $("homeErr").textContent = "You are offline — this file can't be opened until you reconnect."; $("homeErr").hidden = false; return; }
   if (!r.ok) { location.hash = "#/"; return; }
   S.job = await r.json();
   S.segs = S.job.segments;
   restoreDraft();
-  setupAudio(id);
+  await setupAudio(id);
   renderAll(); updateHeader();
   if (S.job.status === "queued" || S.job.status === "processing") startPolling();
 }
 
-function setupAudio(id) {
+async function setupAudio(id) {
   if (S.audio) { S.audio.pause(); S.audio.src = ""; }
   const a = new Audio();
   a.preload = "auto";
-  a.src = apiUrl(`/jobs/${id}/audio`);
+  a.src = isLocalId(id) ? await Local.audioUrl(id) : apiUrl(`/jobs/${id}/audio`);
   a.playbackRate = parseFloat($("speed").value);
   a.volume = parseFloat($("vol").value);
   a.onloadedmetadata = () => { $("dur").textContent = fmt(a.duration); };
@@ -140,16 +177,17 @@ function setupAudio(id) {
 function startPolling() {
   stopPolling();
   S.poll = setInterval(async () => {
-    let r; try { r = await api(`/jobs/${S.job.id}`); } catch { return; }
-    if (!r.ok) return;
-    const j = await r.json();
-    const wasActive = S.job.status !== "done";
-    S.job = j;
+    let j;
+    try {
+      if (isLocalId(S.job.id)) j = await Local.get(S.job.id);
+      else { const r = await api(`/jobs/${S.job.id}`); if (!r.ok) return; j = await r.json(); }
+    } catch { return; }
+    if (!j) return;
+        S.job = j;
     // Never replace segments the user has already changed.
     if (!S.dirty && !j.user_edited) S.segs = j.segments;
     renderAll(); updateHeader();
     if (j.status === "done" || j.status === "failed") stopPolling();
-    if (wasActive && j.status === "done") $("status").textContent = "";
   }, 1500);
 }
 function stopPolling() { if (S.poll) clearInterval(S.poll); S.poll = null; }
@@ -159,6 +197,7 @@ function updateHeader() {
   $("fname").textContent = j.filename;
   const bits = [fmt(j.duration), `${(j.size / 1048576).toFixed(1)} MB`, j.ext.slice(1).toUpperCase()];
   if (j.language) bits.push(`lang ${j.language}${j.language_probability ? ` (${Math.round(j.language_probability * 100)}%)` : ""}`);
+  if (j.engine) bits.push(j.engine);
   if (j.tags && (j.tags.artist || j.tags.title)) bits.push([j.tags.artist, j.tags.title].filter(Boolean).join(" – "));
   $("meta").textContent = bits.join(" · ");
   const st = $("status"); st.className = "status"; st.textContent = "";
@@ -170,6 +209,8 @@ function updateHeader() {
     st.append(t, p);
   } else if (j.notice) {
     st.textContent = j.notice;
+  } else if (j.local) {
+    st.textContent = "Transcribed on this device. This engine gives no per-word confidence, so words are marked probable; red-dashed words have suspicious timing. Review before use.";
   }
   const editable = j.status === "done" && S.mode !== "live";
   document.body.classList.toggle("noedit", !editable);
@@ -289,8 +330,9 @@ function setMode(m) {
 async function buildWaveform(id) {
   $("waveNote").textContent = "";
   try {
+    if (S.job.peaks) { S.peaks = Float32Array.from(S.job.peaks); return; }   // precomputed: no second decode
     if (S.job.size > 60 * 1048576) throw new Error("large");
-    const buf = await (await fetch(apiUrl(`/jobs/${id}/audio`))).arrayBuffer();
+    const buf = isLocalId(id) ? await (await Local.audioBlob(id)).arrayBuffer() : await (await fetch(apiUrl(`/jobs/${id}/audio`))).arrayBuffer();
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const dec = await ctx.decodeAudioData(buf);
     const ch = dec.getChannelData(0), N = 1400, step = Math.floor(ch.length / N) || 1;
@@ -441,6 +483,9 @@ function restoreDraft() {
 }
 async function save() {
   const clean = S.segs.map((s) => ({ ...s, words: s.words.map(({ _el, ...w }) => w) }));
+  if (isLocalId(S.job.id)) {
+    await Local.save(S.job.id, clean); S.dirty = false; S.job.user_edited = true; clearDraft(); updateHeader(); return true;
+  }
   const r = await api(`/jobs/${S.job.id}/transcript`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ segments: clean }) });
   if (!r.ok) { alert("Save failed: " + (await errMsg(r))); return false; }
   S.dirty = false; S.job.user_edited = true; clearDraft(); updateHeader(); return true;
@@ -450,7 +495,8 @@ $("exportSel").onchange = async (e) => {
   const f = e.target.value; e.target.value = ""; if (!f) return;
   if (S.job.status !== "done") { alert("Export is available once transcription finishes."); return; }
   if (S.dirty && !(await save())) return;
-  location.href = apiUrl(`/jobs/${S.job.id}/export/${f}`);
+  if (isLocalId(S.job.id)) Local.exportFile({ ...S.job, segments: S.segs.map((x) => ({ ...x, words: x.words.map(({ _el, ...w }) => w) })) }, f);
+  else location.href = apiUrl(`/jobs/${S.job.id}/export/${f}`);
 };
 $("copyBtn").onclick = async () => {
   const t = S.segs.map(lineText).join("\n");
@@ -460,7 +506,7 @@ $("copyBtn").onclick = async () => {
 };
 $("delJob").onclick = async () => {
   if (!confirm("Delete the audio file and transcript from the server? This cannot be undone.")) return;
-  await api(`/jobs/${S.job.id}`, { method: "DELETE" });
+  if (isLocalId(S.job.id)) await Local.del(S.job.id); else await api(`/jobs/${S.job.id}`, { method: "DELETE" });
   clearDraft(); location.hash = "#/";
 };
 window.addEventListener("beforeunload", (e) => { /* draft is autosaved locally; warn only if unsaved to server */

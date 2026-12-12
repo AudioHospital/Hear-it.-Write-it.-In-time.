@@ -243,7 +243,7 @@ def health():
 # ---------- PWA / static files (flat folder: serve ONLY this whitelist, never source code) ----------
 PUBLIC = {
     "index.html": "text/html", "styles.css": "text/css", "app.js": "text/javascript",
-    "sw.js": "text/javascript", "manifest.webmanifest": "application/manifest+json",
+    "sw.js": "text/javascript", "local.js": "text/javascript", "worker.js": "text/javascript", "manifest.webmanifest": "application/manifest+json",
     "favicon.svg": "image/svg+xml", "icon-192.png": "image/png", "icon-512.png": "image/png",
     "icon-maskable-512.png": "image/png", "apple-touch-icon.png": "image/png",
 }

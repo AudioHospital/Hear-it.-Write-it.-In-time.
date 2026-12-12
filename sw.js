@@ -1,9 +1,9 @@
 /* Audio Hospital service worker: offline app shell. Works at the site root or under /repo-name/.
    Never caches the transcription API (audio, jobs, exports). */
-const CACHE = "ah-shell-v2";
+const CACHE = "ah-shell-v3";
 const SCOPE = self.registration.scope;
 const u = (p) => new URL(p, SCOPE).href;
-const SHELL = ["./", "styles.css", "app.js", "manifest.webmanifest", "favicon.svg", "icon-192.png", "icon-512.png"].map(u);
+const SHELL = ["./", "styles.css", "app.js", "local.js", "worker.js", "manifest.webmanifest", "favicon.svg", "icon-192.png", "icon-512.png"].map(u);
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

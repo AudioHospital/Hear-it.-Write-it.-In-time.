@@ -51,9 +51,20 @@ Speech recognition is **faster-whisper** running locally. No API key is needed, 
 
 Open the site in Chrome on Android (or desktop) and use **Install app** or the browser menu. Installed, it runs full-screen with its own icon, lock-screen media controls, and an offline app shell. PWAs require **HTTPS** (localhost is exempt), so put it behind a TLS proxy such as Caddy or nginx when deploying. Transcription itself always needs the server; offline you can open the app but not upload or load files.
 
+## On-device engine (no server needed)
+
+With no server configured, the app transcribes **in the browser** using Whisper (`onnx-community/whisper-{tiny,base,small}_timestamped` via transformers.js 3.8.1, loaded from jsDelivr / Hugging Face). Works on GitHub Pages, fully private (audio never leaves the device), and files/transcripts persist in IndexedDB. Pick the quality under **Engine settings**; `Auto` uses a server if one answers, otherwise the device.
+
+Trade-offs, stated plainly:
+- First run downloads the model (roughly 60-250 MB depending on quality), then it is cached by the browser.
+- Uses WebGPU when available, otherwise slower WASM/CPU. Long songs on phones can take minutes.
+- Audio is processed in 28-second windows, so a word straddling a boundary can be clipped; near-silent windows are skipped to avoid hallucinated lyrics.
+- This engine reports **no per-word confidence**, so words show as "probable". Words with degenerate timing (under 30 ms or over 6 s) are flagged "unclear" as a heuristic, not a measurement. Use the server engine when you need real confidence scores.
+- The `small` model id and WebGPU path were not testable in the build sandbox; if a model fails to load you get an error message instead of fake output.
+
 ## Hosting on GitHub Pages (frontend only)
 
-GitHub Pages serves static files only, so it cannot run the transcription server. You can still host the frontend there and run the backend elsewhere (your own machine with an HTTPS tunnel, a VPS, Render, Fly.io, a GPU box...):
+GitHub Pages serves static files only, so it cannot run the Python server, but the on-device engine works there as-is. For higher accuracy you can also run the backend elsewhere (your own machine with an HTTPS tunnel, a VPS, Render, Fly.io, a GPU box...):
 
 1. Deploy the backend over **https** with `ALLOWED_ORIGINS=https://<user>.github.io` set.
 2. Open the Pages site, expand **Server settings**, enter the backend URL, **Save & test**.
@@ -67,6 +78,7 @@ main.py                 API, jobs, validation, persistence, serves the files bel
 transcriber.py          faster-whisper wrapper + confidence tiers
 exporters.py            TXT / SRT / VTT / LRC / DOCX
 index.html styles.css app.js    frontend (no build step)
+local.js worker.js              on-device engine (IndexedDB, Whisper worker, client exports)
 sw.js manifest.webmanifest      PWA service worker + manifest
 favicon.svg icon-192.png icon-512.png icon-maskable-512.png apple-touch-icon.png
 requirements.txt .gitignore README.md
