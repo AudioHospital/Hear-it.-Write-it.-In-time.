@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="color-scheme" content="dark">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="description" content="Upload a song and get the lyrics as performed, synced to playback.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Audio Hospital — Live Lyrics</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="offline" class="offline" hidden>You are offline. The app opens, but uploading and transcription need a connection.</div>
+<header class="top">
+  <a class="brand" href="#/"><span class="mark"></span><span><b>AUDIO HOSPITAL</b><i>LIVE LYRICS</i></span></a>
+  <div id="topActions"><button id="installBtn" class="btn tonal" hidden>Install app</button></div>
+</header>
+
+<main id="home" class="screen">
+  <section class="hero">
+    <h1>Hear it. Write it. In time.</h1>
+    <p>Upload a song. Audio Hospital listens to the vocals, writes down the words as performed, and keeps every line tied to the exact moment it was sung. Uncertain words are flagged, never guessed.</p>
+  </section>
+  <section class="intake">
+    <label id="drop" class="drop" tabindex="0">
+      <input id="file" type="file" accept=".mp3,.wav,.m4a,.flac,.aac,audio/*" hidden>
+      <div class="drop-title" id="dropTitle">Drop an audio file here</div>
+      <div class="drop-sub" id="dropSub">MP3 · WAV · M4A · FLAC · AAC &nbsp;or&nbsp; <u>browse</u></div>
+    </label>
+    <div class="row">
+      <label class="field">Language
+        <select id="lang">
+          <option value="">Auto-detect</option><option value="en">English</option><option value="es">Spanish</option>
+          <option value="fr">French</option><option value="de">German</option><option value="pt">Portuguese</option>
+          <option value="it">Italian</option><option value="af">Afrikaans</option><option value="sw">Swahili</option>
+        </select>
+      </label>
+      <button id="start" class="btn primary" disabled>Start transcription</button>
+    </div>
+    <p id="homeErr" class="err" hidden></p>
+    <p class="note">Uploads are stored privately on this server and never used for model training. Only transcribe audio you are authorised to use.</p>
+  </section>
+  <section class="recent">
+    <h2>Recent files</h2>
+    <div id="recent" class="recent-list"><span class="muted">None yet.</span></div>
+  </section>
+</main>
+
+<main id="work" class="screen" hidden>
+  <div class="bar">
+    <div class="titlebox">
+      <div id="fname" class="fname">—</div>
+      <div id="meta" class="meta"></div>
+    </div>
+    <div class="modes" role="tablist" id="modes">
+      <button data-mode="live" title="Lyrics appear as playback reaches them (only what has been transcribed)">Live</button>
+      <button data-mode="full" class="on" title="Show the complete transcription">Full song</button>
+      <button data-mode="review" title="Full transcription with editing tools">Review</button>
+    </div>
+    <div class="exportbox">
+      <button id="copyBtn" class="btn">Copy</button>
+      <button id="saveBtn" class="btn" disabled>Save</button>
+      <select id="exportSel" class="btn">
+        <option value="">Export…</option><option value="txt">TXT</option><option value="docx">DOCX</option>
+        <option value="srt">SRT</option><option value="vtt">VTT</option><option value="lrc">LRC</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="status" id="status"></div>
+
+  <div class="deck">
+    <div class="transport">
+      <button id="restart" class="icon" title="Restart">⟲</button>
+      <button id="play" class="icon big" title="Play / Pause (Space)">▶</button>
+      <div class="time"><span id="cur">0:00.0</span><span class="sep">/</span><span id="dur">0:00.0</span></div>
+      <label class="mini">Speed
+        <select id="speed"><option>0.5</option><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option></select>
+      </label>
+      <label class="mini">Vol <input id="vol" type="range" min="0" max="1" step="0.01" value="1"></label>
+    </div>
+    <div class="wave"><canvas id="wave"></canvas><div id="waveNote" class="wavenote"></div></div>
+  </div>
+
+  <div class="split">
+    <section class="lyrics-wrap">
+      <div class="legend">
+        <span class="k confirmed">confirmed</span><span class="k probable">probable</span><span class="k unclear">unclear</span><span class="k edited">edited</span>
+        <label class="follow"><input type="checkbox" id="follow" checked> Auto-scroll</label>
+      </div>
+      <div id="lyrics" class="lyrics"></div>
+    </section>
+    <aside id="inspector" class="inspector">
+      <div class="sheet-handle" id="sheetClose" aria-label="Close editor"></div>
+      <h3>Editor</h3>
+      <p class="muted" id="inspHint">Select a word to edit it. Click a word to jump to it.</p>
+      <div id="inspBody" hidden>
+        <label class="field">Word <input id="wordInput" type="text" autocomplete="off" spellcheck="false"></label>
+        <div class="btns">
+          <button id="bReplay" class="btn">Replay around</button>
+          <button id="bUncertain" class="btn">Mark uncertain</button>
+          <button id="bAdd" class="btn">Add word after</button>
+          <button id="bDel" class="btn danger">Remove</button>
+        </div>
+        <label class="field">Whole line <textarea id="lineInput" rows="3" spellcheck="false"></textarea></label>
+        <div class="btns">
+          <button id="bLineApply" class="btn">Apply line</button>
+          <button id="bLineReplay" class="btn">Replay line</button>
+        </div>
+        <p class="muted small" id="timingNote"></p>
+      </div>
+      <div class="btns undo">
+        <button id="bUndo" class="btn" disabled>Undo</button>
+        <button id="bRedo" class="btn" disabled>Redo</button>
+      </div>
+      <p class="muted small">Space: play/pause · Ctrl+Z / Ctrl+Shift+Z: undo/redo · Edits are never overwritten by re-transcription.</p>
+      <button id="delJob" class="btn danger wide">Delete this file &amp; transcript</button>
+    </aside>
+  </div>
+</main>
+<nav id="bottomNav" class="bnav" hidden aria-label="Workspace">
+  <button data-nav="home"><span class="pill"><svg viewBox="0 0 24 24"><path d="M12 3 3 11h2.5v9h5v-6h3v6h5v-9H21z"/></svg></span>Home</button>
+  <button data-nav="live"><span class="pill"><svg viewBox="0 0 24 24"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z"/></svg></span>Live</button>
+  <button data-nav="full" class="on"><span class="pill"><svg viewBox="0 0 24 24"><path d="M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z"/></svg></span>Lyrics</button>
+  <button data-nav="review"><span class="pill"><svg viewBox="0 0 24 24"><path d="m3 17.2V21h3.8l11-11.1-3.8-3.8zM20.7 7a1 1 0 0 0 0-1.4l-2.3-2.3a1 1 0 0 0-1.4 0l-1.8 1.8 3.7 3.7z"/></svg></span>Edit</button>
+</nav>
+<script src="app.js"></script>
+</body>
+</html>
